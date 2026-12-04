@@ -5,13 +5,13 @@ standard C MuJoCo at a fixed 50 Hz control rate, the way it would run on a
 robot computer.
 
 Interactive viewer:
-  python sim2sim/run_g1_onnx.py --policy policies/g1_policy.onnx
+  python sim2sim/run_g1_onnx.py --policy policies/g1_flat_200m.onnx
   Drive with the keys in the TERMINAL (keep it focused, not the viewer):
     w/s or ↑/↓  forward speed ±0.1 m/s    a/d or ←/→  turn ±0.2 rad/s
     q/e         sideways ±0.1 m/s         space  stop     r  reset robot
 
 Headless evaluation (prints metrics, optional video):
-  python sim2sim/run_g1_onnx.py --policy policies/g1_policy.onnx \
+  python sim2sim/run_g1_onnx.py --policy policies/g1_flat_200m.onnx \
       --headless --vx 0.8 --seconds 20 --video sim2sim.mp4
 
 Baseline without the policy (compare with the runs above):

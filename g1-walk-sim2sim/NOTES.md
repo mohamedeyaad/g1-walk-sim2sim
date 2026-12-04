@@ -52,3 +52,27 @@ decision as well as the results.
 - **Next:** re-measure both on the 200M policy. If drift stays above ~0.5 m /
   20 s, raise `stand_still` or freeze the gait clock at zero command. Latency
   fix: train with randomized action delay
+
+### 2026-12-04 · g1_flat_200m
+
+- **Goal:** finish training to Playground's tuned budget before changing any reward
+- **Changed:** nothing in the task; resumed from the last 50M checkpoint
+  (52.9M) for 152.5M more steps → 205M total. Moved from Colab (free GPU quota
+  ran out) to Kaggle 2×T4: 56 min, ~45k steps/s
+- **Result (MJX eval):** vx_rmse 0.20 → 0.07, yaw_rmse 0.60 → 0.36,
+  push falls 6/10 → 1/10
+- **Result (sim-to-sim):** 0.80 m/s mean for a 0.8 command; zero-command drift
+  2.4 m → 0.03 m. Survives 20 ms action delay, still falls at 40 ms (5.0 s) and
+  60 ms (2.8 s)
+- **Why I think it happened:** the 50M flaws (speed bias, yaw wobble, drift)
+  were undertraining, as expected; no reward change needed for them. The
+  training curve flattens from ~130M (eval episode length ~770 of 1000,
+  reward ~15), so more steps alone won't buy much
+- **Next:** latency is the remaining sim-to-real gap → train with randomized
+  action delay (0–40 ms) and compare against this run with the same tests
+
+#### Setup lessons
+- Kaggle mounts datasets at `/kaggle/input/datasets/<user>/<name>/`; the notebook now
+  finds checkpoints with a glob instead of a hard-coded path
+- Free Colab GPU quota is unpublished and ran out after one ~1 h session;
+  Kaggle gives a fixed ~30 GPU-h/week

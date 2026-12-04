@@ -7,12 +7,14 @@ one-command Docker setup.
 
 > 🚧 Work in progress. Results below are filled in as each stage is done.
 
-<!-- Replace with a GIF from notebooks/01 → walk.mp4 -->
-<!-- ![G1 walking](media/walk.gif) -->
+![G1 walking at 0.8 m/s in plain CPU MuJoCo](media/walk.gif)
+
+*The 200M-step policy walking at a commanded 0.8 m/s, running in plain CPU
+MuJoCo at 50 Hz (sim-to-sim, not the training simulator).*
 
 ## Roadmap
 
-- [ ] **1. Train** – velocity-tracking (joystick) policy in MuJoCo Playground on a Colab GPU *(50M done, 200M next)*
+- [x] **1. Train** – velocity-tracking (joystick) policy in MuJoCo Playground (Colab / Kaggle GPU)
 - [x] **2. Export** – policy → ONNX, checked against the JAX policy
 - [x] **3. Sim-to-sim** – run the ONNX policy in plain CPU MuJoCo at 50 Hz
 - [ ] **4. Stress test** – add action latency, sensor noise and pushes; measure what breaks
@@ -45,8 +47,8 @@ tracking.png      commanded vs measured velocity
 walk.mp4          rollout video
 ```
 
-Copy `g1_policy.onnx` into [`policies/`](policies/) and log the run in
-[`NOTES.md`](NOTES.md).
+Copy `g1_policy.onnx` into [`policies/`](policies/) renamed after the run
+(e.g. `g1_flat_200m.onnx`) and log the run in [`NOTES.md`](NOTES.md).
 
 ## Sim-to-sim: run the policy in plain MuJoCo
 
@@ -55,34 +57,39 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install "playground==0.2.0" "jax==0.9.2" "mujoco==3.16.0" "mujoco-mjx==3.16.0" onnxruntime mediapy
 
 # Viewer; drive with keys in the terminal (w/s speed, a/d turn, q/e sideways, space stop, r reset)
-python sim2sim/run_g1_onnx.py --policy policies/g1_policy.onnx
+python sim2sim/run_g1_onnx.py --policy policies/g1_flat_200m.onnx
 
 # Metrics + video
-python sim2sim/run_g1_onnx.py --policy policies/g1_policy.onnx --headless --vx 0.8 --video sim2sim.mp4
+python sim2sim/run_g1_onnx.py --policy policies/g1_flat_200m.onnx --headless --vx 0.8 --video sim2sim.mp4
 
 # Baselines without the policy, and a latency stress test
 python sim2sim/run_g1_onnx.py --no-policy hold     # motors hold the standing pose
 python sim2sim/run_g1_onnx.py --no-policy limp     # motors off
-python sim2sim/run_g1_onnx.py --policy policies/g1_policy.onnx --headless --action-delay 2
+python sim2sim/run_g1_onnx.py --policy policies/g1_flat_200m.onnx --headless --action-delay 2
 ```
 
 ## Results
 
-Training eval (MJX, `notebooks/01`):
+Training eval (MJX, `notebooks/01`, fixed 0.8 m/s command for tracking; random pushes for robustness):
 
-| Run | Steps | Train time (T4) | vx RMSE @ 0.8 m/s | Yaw-rate RMSE | Falls / 10 pushed episodes |
+| Run | Steps | Hardware / time | vx RMSE | Yaw-rate RMSE | Falls / 10 pushed episodes |
 |---|---|---|---|---|---|
-| g1_flat_50m | 50M | 35 min | 0.20 | 0.60 | 6/10 |
+| g1_flat_50m | 53M | Colab T4, 35 min | 0.20 | 0.60 | 6/10 |
+| g1_flat_200m | 205M (resumed from 50M) | + Kaggle 2×T4, 56 min | **0.07** | **0.36** | **1/10** |
 
-Sim-to-sim (CPU MuJoCo, `sim2sim/run_g1_onnx.py`, 20 s):
+Sim-to-sim (plain CPU MuJoCo at 50 Hz, `sim2sim/run_g1_onnx.py`, 20 s):
 
-| Controller | Result |
-|---|---|
-| Motors off | falls in 0.4 s |
-| Hold standing pose | falls in 1.2 s |
-| 50M policy, vx 0.8 | walks, no fall; mean 0.57 m/s (vx RMSE 0.23) |
-| 50M policy, zero command | no fall, but drifts 2.4 m and turns 51° |
-| 50M policy + 40 ms action delay | falls at 3.0 s |
+| Test | No policy | 50M policy | 200M policy |
+|---|---|---|---|
+| Walk at 0.8 m/s | falls in 0.4 s (motors off) / 1.2 s (holding pose) | 0.57 m/s mean (RMSE 0.23) | **0.80 m/s mean (RMSE 0.03)** |
+| Zero command, 20 s | – | drifts 2.4 m, turns 51° | **drifts 0.03 m, turns 0°** |
+| + 20 ms action delay | – | falls at 16.2 s | **no fall** |
+| + 40 ms action delay | – | falls at 3.0 s | falls at 5.0 s |
+| + 60 ms action delay | – | falls at 1.5 s | falls at 2.8 s |
+
+**Open problem:** latency. The policy was trained with zero actuation delay and
+falls with 40 ms. Real robots have delays of that order, so the next step is
+training with randomized action delay.
 
 ## Policy interface
 
