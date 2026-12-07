@@ -78,12 +78,12 @@ class OnnxWalker:
   def control_step(self, model, data):
     action = self.sess.run(
         ["continuous_actions"], {"obs": self.obs(model, data)[None]})[0][0]
-    # The policy observes its own last action, not the delayed one it
-    # requested — same as on a robot with an unmodelled delay.
-    self.last_action = action.copy()
     if self.action_delay:
       self.queue.append(action)
       action = self.queue.popleft()
+    # The policy observes the action that was actually applied, matching the
+    # training environment (including the delay-randomized one).
+    self.last_action = action.copy()
     data.ctrl[:] = self.default_q + ACTION_SCALE * action
     self.phase = np.fmod(self.phase + self.phase_dt + np.pi, 2 * np.pi) - np.pi
 

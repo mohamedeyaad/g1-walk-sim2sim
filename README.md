@@ -17,7 +17,7 @@ MuJoCo at 50 Hz (sim-to-sim, not the training simulator).*
 - [x] **1. Train** – velocity-tracking (joystick) policy in MuJoCo Playground (Colab / Kaggle GPU)
 - [x] **2. Export** – policy → ONNX, checked against the JAX policy
 - [x] **3. Sim-to-sim** – run the ONNX policy in plain CPU MuJoCo at 50 Hz
-- [ ] **4. Stress test** – add action latency, sensor noise and pushes; measure what breaks
+- [x] **4. Stress test** – found the policy falls with 40 ms action latency; fixed it with action-delay randomization
 - [ ] **5. ROS 2** – policy as a ROS 2 node / ros2_control controller, commanded via `cmd_vel`
 - [ ] **6. Docker** – `docker compose up` launches sim + policy
 
@@ -32,6 +32,7 @@ in Google Colab with a GPU runtime and run all cells.
 | `NUM_TIMESTEPS` | 200M (Playground default) | `50_000_000` for a quick first look |
 | `NUM_ENVS` | 8192 | drop to 4096 on out-of-memory |
 | `SAVE_TO_DRIVE` | off | turn on for long runs so a disconnect doesn't lose them |
+| `ACTION_DELAY_MAX` | 0 | action-delay randomization: 0..N ticks of 20 ms per environment (2 = 0–40 ms) |
 | `RESUME_FROM` | none | a checkpoint folder to continue from; trains `NUM_TIMESTEPS` more |
 
 Each run writes to its own folder:
@@ -75,21 +76,30 @@ Training eval (MJX, `notebooks/01`, fixed 0.8 m/s command for tracking; random p
 | Run | Steps | Hardware / time | vx RMSE | Yaw-rate RMSE | Falls / 10 pushed episodes |
 |---|---|---|---|---|---|
 | g1_flat_50m | 53M | Colab T4, 35 min | 0.20 | 0.60 | 6/10 |
-| g1_flat_200m | 205M (resumed from 50M) | + Kaggle 2×T4, 56 min | **0.07** | **0.36** | **1/10** |
+| g1_flat_200m | 205M (resumed from 50M) | + Kaggle 2×T4, 56 min | **0.07** | 0.36 | **1/10** |
+| g1_flat_200m_delay40 | +100M with 0–40 ms delay randomization | + Kaggle 2×T4, 35 min | 0.16 | **0.28** | 3/10 |
 
-Sim-to-sim (plain CPU MuJoCo at 50 Hz, `sim2sim/run_g1_onnx.py`, 20 s):
+Sim-to-sim (plain CPU MuJoCo at 50 Hz, `sim2sim/run_g1_onnx.py`, 20 s, command 0.8 m/s):
 
-| Test | No policy | 50M policy | 200M policy |
-|---|---|---|---|
-| Walk at 0.8 m/s | falls in 0.4 s (motors off) / 1.2 s (holding pose) | 0.57 m/s mean (RMSE 0.23) | **0.80 m/s mean (RMSE 0.03)** |
-| Zero command, 20 s | – | drifts 2.4 m, turns 51° | **drifts 0.03 m, turns 0°** |
-| + 20 ms action delay | – | falls at 16.2 s | **no fall** |
-| + 40 ms action delay | – | falls at 3.0 s | falls at 5.0 s |
-| + 60 ms action delay | – | falls at 1.5 s | falls at 2.8 s |
+| Test | No policy | 50M | 200M | 200M + delay randomization |
+|---|---|---|---|---|
+| Walk, no delay | falls in 0.4 s (motors off) / 1.2 s (holding pose) | 0.57 m/s mean (RMSE 0.23) | **0.80 m/s** (RMSE 0.03) | 0.70 m/s (RMSE 0.10) |
+| Yaw wobble, no delay (RMSE, rad/s) | – | – | 0.30 | **0.14** |
+| Zero command, 20 s | – | drifts 2.4 m, turns 51° | **0.03 m, 0°** | 0.04 m, 2° |
+| + 20 ms action delay | – | falls at 11.6 s | no fall | no fall |
+| + 40 ms action delay | – | falls at 2.5 s | falls at 4.4 s | **no fall** (0.71 m/s) |
+| + 60 ms action delay | – | falls at 1.6 s | falls at 1.7 s | **no fall** (0.70 m/s) |
 
-**Open problem:** latency. The policy was trained with zero actuation delay and
-falls with 40 ms. Real robots have delays of that order, so the next step is
-training with randomized action delay.
+### Latency: the sim-to-real fix
+
+![Both policies with 40 ms action delay](media/latency_40ms.gif)
+
+The 200M policy was trained with zero actuation delay and falls with 40 ms.
+Fine-tuning it for 100M steps with a random 0–40 ms action delay per
+environment (`ACTION_DELAY_MAX = 2`) removes the falls up to **60 ms**, beyond
+the trained range. The trade-off: it walks ~12% slower than commanded
+(0.70 vs 0.80 m/s), and in the training sim push falls rose from 1/10 to 3/10.
+Results are from one seed.
 
 ## Policy interface
 

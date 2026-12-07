@@ -76,3 +76,39 @@ decision as well as the results.
   finds checkpoints with a glob instead of a hard-coded path
 - Free Colab GPU quota is unpublished and ran out after one ~1 h session;
   Kaggle gives a fixed ~30 GPU-h/week
+
+### 2026-12-05 · action-delay randomization (code)
+
+- Added `ACTION_DELAY_MAX` to the notebook: a `DelayedJoystick` env that keeps
+  a short action buffer and applies each action 0..N control ticks late
+  (delay sampled per environment). Verified: with a fixed 2-tick delay the
+  motors receive the action from 2 steps earlier; random delays are evenly
+  spread over 0/20/40 ms
+- Eval now also runs a latency sweep (0/20/40/60 ms) → `eval.json`
+- Changed `sim2sim/run_g1_onnx.py --action-delay` so the policy observes the
+  action actually applied, matching the training env. Re-measured the latency
+  rows of the README table with this (same conclusion: 200M survives 20 ms,
+  falls at 40 ms after 4.4 s)
+- **Planned run:** fine-tune from 200M with `ACTION_DELAY_MAX = 2`, 100M steps;
+  success = no fall at 40 ms in sim-to-sim without losing tracking at 0 ms
+
+### 2026-12-05 · g1_flat_200m_delay40
+
+- **Goal:** make the policy survive realistic actuation latency (200M falls at 40 ms)
+- **Changed:** fine-tuned the 200M policy for 100M steps with
+  `ACTION_DELAY_MAX = 2` (random 0/20/40 ms delay per environment). Kaggle 2×T4, 35 min
+- **Result (sim-to-sim):** no falls at 20, 40 **and 60 ms** (60 ms is outside
+  the trained range). Yaw wobble at 0 ms halved (0.30 → 0.14). Zero-command
+  drift still ~0.04 m
+- **Cost:** walks slower than commanded, 0.70 m/s for 0.8 at every delay
+  (200M: 0.80). MJX eval: vx_rmse 0.07 → 0.16, push falls 1/10 → 3/10
+- **Why I think it happened:** with uncertain delay, fast and aggressive steps
+  are risky, so the policy trades speed for stability. The training curve is
+  noisy and flat after ~50M (eval episode length 650–730), so more steps of
+  the same setup probably won't recover the speed
+- **Caveat:** one seed
+- **Next:**
+  - 2 more seeds to confirm
+  - try to recover tracking: narrower delay range (0–20 ms), or keep 0–40 ms
+    and raise the `tracking_lin_vel` weight
+  - check push robustness in sim-to-sim too (add a push test to the script)
