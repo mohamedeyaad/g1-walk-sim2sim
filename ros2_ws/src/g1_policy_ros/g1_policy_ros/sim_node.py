@@ -58,7 +58,6 @@ class SimNode(Node):
     if names != self.joint_names:
       raise RuntimeError("joint_names parameter doesn't match the model")
     self.imu_site = self.model.site("imu_in_pelvis").id
-    self.reset()
 
     self.pending = collections.deque()  # (apply_at_wall_time, targets, stamp)
     self.latencies = []
@@ -81,6 +80,10 @@ class SimNode(Node):
       self.viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
       self.viewer.cam.trackbodyid = self.model.body("pelvis").id
       self.viewer.cam.distance = 3.0
+    self.viewer_period = 1.0 / 60.0  # redraw at 60 Hz, not every sim tick
+    self.last_view = 0.0
+    self.overruns = 0
+    self.reset()  # start the real-time clock only now that everything is up
     self.get_logger().info(
         f"G1 sim running: state at {rate:.0f} Hz, extra delay "
         f"{self.extra_delay * 1000:.0f} ms, viewer {'on' if viewer else 'off'}")
@@ -123,21 +126,28 @@ class SimNode(Node):
           or now_wall - self.last_cmd_wall > self.cmd_timeout):
       self.data.ctrl[:] = self.default_q  # no controller: hold the pose
 
-    # Advance physics to the wall clock (catches up after timer jitter).
-    target_t = now_wall - self.t0_wall
-    n = int((target_t - self.data.time) / SIM_DT)
+    # Advance physics to the wall clock. If we fall more than 20 ms behind
+    # (a stall), drop the backlog instead of fast-forwarding: a burst of
+    # physics with no new commands would act like a huge actuation delay.
+    behind = (now_wall - self.t0_wall) - self.data.time
+    if behind > 0.02:
+      self.t0_wall += behind - SIM_DT
+      self.overruns += 1
+      behind = SIM_DT
+    n = int(behind / SIM_DT)
     if n > 0:
-      mujoco.mj_step(self.model, self.data, nstep=min(n, 50))
+      mujoco.mj_step(self.model, self.data, nstep=n)
     if self.data.qpos[2] < FALL_HEIGHT and not self.fallen_logged:
       self.get_logger().warn(
           f"Robot fell at t={self.data.time:.1f} s (call /g1/reset)")
       self.fallen_logged = True
 
     self.publish_state()
-    if self.viewer is not None:
+    if self.viewer is not None and now_wall - self.last_view >= self.viewer_period:
       if not self.viewer.is_running():
         raise SystemExit
       self.viewer.sync()
+      self.last_view = now_wall
 
   def publish_state(self):
     d = self.data
@@ -180,7 +190,9 @@ class SimNode(Node):
     self.latencies.clear()
     self.get_logger().info(
         f"sensor->motor latency over {len(lat)} commands: mean {lat.mean():.1f} ms, "
-        f"p95 {np.percentile(lat, 95):.1f} ms, max {lat.max():.1f} ms")
+        f"p95 {np.percentile(lat, 95):.1f} ms, max {lat.max():.1f} ms"
+        + (f" | {self.overruns} sim stalls >20 ms skipped" if self.overruns else ""))
+    self.overruns = 0
 
 
 def main():

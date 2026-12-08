@@ -116,26 +116,39 @@ teleop_twist_keyboard ──/cmd_vel──►  policy_node  ──/g1/joint_comm
 
 - **`policy_node`** – the controller. Builds the observation from the sensor
   topics and `/cmd_vel`, runs the ONNX policy at 50 Hz, publishes joint
-  position targets. Depends only on numpy + onnxruntime, so it could drive a
-  real robot whose driver publishes the same topics.
+  position targets. Depends only on numpy + onnxruntime, no simulator code.
 - **`sim_node`** – stands in for the robot driver. Runs MuJoCo in real time
   (500 Hz physics), publishes joint states, IMU and odometry at 200 Hz, applies
   the newest joint targets, and reports the measured sensor→motor latency on
   `/g1/actuation_latency`. `extra_delay_ms` adds artificial actuation delay;
   `/g1/reset` (std_srvs/Trigger) puts the robot back on its feet.
 
-**Run** (ROS 2 Jazzy; the Python env needs the same packages as the sim-to-sim script):
+**Setup** (ROS 2 Jazzy, once). The nodes need ROS *and* MuJoCo/onnxruntime in
+the same Python, so use a venv that also sees the ROS packages, and build with
+that venv's Python (an apt-installed `colcon` would otherwise build the nodes
+for the system Python):
 
 ```bash
+cd g1-walk-sim2sim
 source /opt/ros/jazzy/setup.bash
-source .venv/bin/activate          # mujoco, playground, onnxruntime
-pip install setuptools             # so colcon builds with this Python
-cd ros2_ws && colcon build && source install/setup.bash
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+pip install "playground==0.2.0" "jax==0.9.2" "mujoco==3.16.0" "mujoco-mjx==3.16.0" \
+    onnxruntime mediapy setuptools colcon-common-extensions
+cd ros2_ws && python -m colcon build
+```
 
-ros2 launch g1_policy_ros g1_sim.launch.py policy:=$(realpath ../policies/g1_flat_200m_delay40.onnx)
+**Run** (in every new terminal, first: `source /opt/ros/jazzy/setup.bash`,
+`source .venv/bin/activate`, `source ros2_ws/install/setup.bash`):
+
+```bash
+ros2 launch g1_policy_ros g1_sim.launch.py policy:=$(realpath policies/g1_flat_200m_delay40.onnx)
 
 # second terminal: drive it (i/, = forward/back, j/l = turn, k = stop)
 ros2 run teleop_twist_keyboard teleop_twist_keyboard
+
+# put it back on its feet
+ros2 service call /g1/reset std_srvs/srv/Trigger
 
 # or a scripted check: stand 3 s, walk 15 s at 0.8 m/s, print speed + latency
 ros2 run g1_policy_ros drive_test
@@ -153,6 +166,17 @@ Launch options: `viewer:=false` (headless), `extra_delay_ms:=40` (latency test).
 
 Same picture as the direct sim-to-sim tests: the latency fix carries over to a
 real ROS 2 control loop.
+
+**What a real G1 would still need.** The policy node is decoupled from the
+simulator, but it is not hardware-ready:
+
+- a bridge between these topics and Unitree's low-level interface
+  (`unitree_sdk2` / `unitree_ros2`: per-motor position + kp/kd)
+- motor gains matching the simulated actuators
+- a base-velocity estimator: the policy observes pelvis linear velocity, which
+  the sim measures perfectly but a real robot has to estimate (IMU + leg
+  kinematics). Alternative: retrain without that observation
+- safety: e-stop, soft start into the standing pose, damping mode on faults
 
 ## Policy interface
 
