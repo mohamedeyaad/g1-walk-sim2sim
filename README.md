@@ -77,18 +77,19 @@ Training eval (MJX, `notebooks/01`, fixed 0.8 m/s command for tracking; random p
 |---|---|---|---|---|---|
 | g1_flat_50m | 53M | Colab T4, 35 min | 0.20 | 0.60 | 6/10 |
 | g1_flat_200m | 205M (resumed from 50M) | + Kaggle 2×T4, 56 min | **0.07** | 0.36 | **1/10** |
-| g1_flat_200m_delay40 | +100M with 0–40 ms delay randomization | + Kaggle 2×T4, 35 min | 0.16 | **0.28** | 3/10 |
+| g1_flat_200m_delay40 (seeds 0 / 1 / 2) | +100M with 0–40 ms delay randomization | + Kaggle 2×T4, ~35 min each | 0.16 / 0.14 / 0.11 | 0.28 / 0.37 / 0.37 | 3 / 2 / 1 of 10 |
 
-Sim-to-sim (plain CPU MuJoCo at 50 Hz, `sim2sim/run_g1_onnx.py`, 20 s, command 0.8 m/s):
+Sim-to-sim (plain CPU MuJoCo at 50 Hz, `sim2sim/run_g1_onnx.py`, 20 s, command 0.8 m/s).
+The last column is 3 seeds of the same fine-tuning run: mean (range).
 
-| Test | No policy | 50M | 200M | 200M + delay randomization |
+| Test | No policy | 50M | 200M | 200M + delay randomization (3 seeds) |
 |---|---|---|---|---|
-| Walk, no delay | falls in 0.4 s (motors off) / 1.2 s (holding pose) | 0.57 m/s mean (RMSE 0.23) | **0.80 m/s** (RMSE 0.03) | 0.70 m/s (RMSE 0.10) |
-| Yaw wobble, no delay (RMSE, rad/s) | – | – | 0.30 | **0.14** |
-| Zero command, 20 s | – | drifts 2.4 m, turns 51° | **0.03 m, 0°** | 0.04 m, 2° |
-| + 20 ms action delay | – | falls at 11.6 s | no fall | no fall |
-| + 40 ms action delay | – | falls at 2.5 s | falls at 4.4 s | **no fall** (0.71 m/s) |
-| + 60 ms action delay | – | falls at 1.6 s | falls at 1.7 s | **no fall** (0.70 m/s) |
+| Walk, no delay | falls in 0.4 s (motors off) / 1.2 s (holding pose) | 0.57 m/s mean (RMSE 0.23) | **0.80 m/s** (RMSE 0.03) | 0.73 m/s (0.70–0.75) |
+| Yaw wobble, no delay (RMSE, rad/s) | – | – | 0.30 | 0.25 (0.14–0.31) |
+| Zero command, 20 s | – | drifts 2.4 m, turns 51° | **0.03 m, 0°** | 0.04 m, 2–7° |
+| + 20 ms action delay | – | falls at 11.6 s | no fall | no fall (3/3) |
+| + 40 ms action delay | – | falls at 2.5 s | falls at 4.4 s | **no fall (3/3)**, 0.75 m/s (0.71–0.78) |
+| + 60 ms action delay | – | falls at 1.6 s | falls at 1.7 s | **no fall (3/3)**, 0.69 m/s (0.65–0.71) |
 
 ### Latency: the sim-to-real fix
 
@@ -97,9 +98,9 @@ Sim-to-sim (plain CPU MuJoCo at 50 Hz, `sim2sim/run_g1_onnx.py`, 20 s, command 0
 The 200M policy was trained with zero actuation delay and falls with 40 ms.
 Fine-tuning it for 100M steps with a random 0–40 ms action delay per
 environment (`ACTION_DELAY_MAX = 2`) removes the falls up to **60 ms**, beyond
-the trained range. The trade-off: it walks ~12% slower than commanded
-(0.70 vs 0.80 m/s), and in the training sim push falls rose from 1/10 to 3/10.
-Results are from one seed.
+the trained range, in **all 3 seeds**. The trade-off: it walks 6–12% slower
+than commanded at no delay (0.70–0.75 vs 0.80 m/s), and in the training sim
+push falls are 1–3/10 (200M: 1/10).
 
 ## Policy interface
 

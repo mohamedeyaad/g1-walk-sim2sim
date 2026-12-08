@@ -112,3 +112,15 @@ decision as well as the results.
   - try to recover tracking: narrower delay range (0–20 ms), or keep 0–40 ms
     and raise the `tracking_lin_vel` weight
   - check push robustness in sim-to-sim too (add a push test to the script)
+
+### 2026-12-08 · delay randomization, seeds 1 and 2
+
+- **Goal:** check the seed-0 latency result isn't luck
+- **Changed:** only `SEED` (1, 2). Same 200M checkpoint, same settings
+- **Result:** all 3 seeds survive 20/40/60 ms in sim-to-sim and in the MJX
+  latency sweep; zero-command drift 0.04 m in all. Speed at no delay
+  0.70 / 0.73 / 0.75 m/s. MJX push falls 3 / 2 / 1 of 10
+- **Correction:** seed 0's halved yaw wobble (0.14) didn't repeat: seeds 1–2
+  are at 0.31, same as the 200M policy. Dropped that claim
+- **Takeaway:** "delay randomization removes the latency falls" holds across
+  seeds; the speed cost is 6–12%, not a fixed 12%
