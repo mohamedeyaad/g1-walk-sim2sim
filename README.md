@@ -7,6 +7,8 @@ one-command Docker setup.
 
 > 🚧 Work in progress. Results below are filled in as each stage is done.
 
+[![Video: G1 walking policy and the latency fix](https://img.youtube.com/vi/j2aR_vc8qaA/maxresdefault.jpg)](https://youtu.be/j2aR_vc8qaA)
+
 ![G1 walking at 0.8 m/s in plain CPU MuJoCo](media/walk.gif)
 
 *The 200M-step policy walking at a commanded 0.8 m/s, running in plain CPU
@@ -18,7 +20,7 @@ MuJoCo at 50 Hz (sim-to-sim, not the training simulator).*
 - [x] **2. Export** – policy → ONNX, checked against the JAX policy
 - [x] **3. Sim-to-sim** – run the ONNX policy in plain CPU MuJoCo at 50 Hz
 - [x] **4. Stress test** – found the policy falls with 40 ms action latency; fixed it with action-delay randomization
-- [ ] **5. ROS 2** – policy as a ROS 2 node / ros2_control controller, commanded via `cmd_vel`
+- [x] **5. ROS 2** – policy as a ROS 2 controller node + MuJoCo sim node, driven via `/cmd_vel`
 - [ ] **6. Docker** – `docker compose up` launches sim + policy
 
 ## Quick start: training
@@ -101,6 +103,56 @@ environment (`ACTION_DELAY_MAX = 2`) removes the falls up to **60 ms**, beyond
 the trained range, in **all 3 seeds**. The trade-off: it walks 6–12% slower
 than commanded at no delay (0.70–0.75 vs 0.80 m/s), and in the training sim
 push falls are 1–3/10 (200M: 1/10).
+
+## ROS 2: the policy as a controller
+
+Two nodes, split the way a real robot is:
+
+```
+teleop_twist_keyboard ──/cmd_vel──►  policy_node  ──/g1/joint_commands──►  sim_node (MuJoCo)
+                                         ▲                                     │
+                                         └── /g1/joint_states, /g1/imu, /g1/odom ┘
+```
+
+- **`policy_node`** – the controller. Builds the observation from the sensor
+  topics and `/cmd_vel`, runs the ONNX policy at 50 Hz, publishes joint
+  position targets. Depends only on numpy + onnxruntime, so it could drive a
+  real robot whose driver publishes the same topics.
+- **`sim_node`** – stands in for the robot driver. Runs MuJoCo in real time
+  (500 Hz physics), publishes joint states, IMU and odometry at 200 Hz, applies
+  the newest joint targets, and reports the measured sensor→motor latency on
+  `/g1/actuation_latency`. `extra_delay_ms` adds artificial actuation delay;
+  `/g1/reset` (std_srvs/Trigger) puts the robot back on its feet.
+
+**Run** (ROS 2 Jazzy; the Python env needs the same packages as the sim-to-sim script):
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source .venv/bin/activate          # mujoco, playground, onnxruntime
+pip install setuptools             # so colcon builds with this Python
+cd ros2_ws && colcon build && source install/setup.bash
+
+ros2 launch g1_policy_ros g1_sim.launch.py policy:=$(realpath ../policies/g1_flat_200m_delay40.onnx)
+
+# second terminal: drive it (i/, = forward/back, j/l = turn, k = stop)
+ros2 run teleop_twist_keyboard teleop_twist_keyboard
+
+# or a scripted check: stand 3 s, walk 15 s at 0.8 m/s, print speed + latency
+ros2 run g1_policy_ros drive_test
+```
+
+Launch options: `viewer:=false` (headless), `extra_delay_ms:=40` (latency test).
+
+**Results through the ROS loop** (`drive_test`, 0.8 m/s command):
+
+| Policy | Extra delay | Measured sensor→motor latency | Result |
+|---|---|---|---|
+| 200M | 0 ms | ~5 ms | walks, 0.80 m/s (RMSE 0.03) |
+| 200M | 40 ms | ~45 ms | **falls** ~3 s after it starts walking |
+| 200M + delay randomization (seed 0) | 40 ms | ~45 ms | **walks**, 0.71 m/s (RMSE 0.10) |
+
+Same picture as the direct sim-to-sim tests: the latency fix carries over to a
+real ROS 2 control loop.
 
 ## Policy interface
 

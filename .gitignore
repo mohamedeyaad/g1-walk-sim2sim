@@ -5,3 +5,6 @@ params.pkl
 __pycache__/
 .ipynb_checkpoints/
 .venv/
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/

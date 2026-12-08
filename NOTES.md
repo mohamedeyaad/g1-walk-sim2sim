@@ -124,3 +124,29 @@ decision as well as the results.
   are at 0.31, same as the 200M policy. Dropped that claim
 - **Takeaway:** "delay randomization removes the latency falls" holds across
   seeds; the speed cost is 6–12%, not a fixed 12%
+
+### 2026-12-08 · ROS 2 controller (roadmap step 5)
+
+- **Goal:** run the policy the way a robot would: a controller node talking to
+  a "driver" over ROS 2 topics, commanded with `/cmd_vel`
+- **Built:** `ros2_ws/src/g1_policy_ros` with `policy_node` (ONNX, 50 Hz, no
+  simulator dependency), `sim_node` (MuJoCo in real time, publishes
+  joint states / IMU / odometry at 200 Hz, measures sensor→motor latency,
+  optional extra delay, reset service), a launch file and `drive_test`
+- **Design choices:**
+  - two nodes so the sim can be swapped for a real driver without touching the policy
+  - policy observation uses the IMU orientation for gravity and the odometry
+    twist (body frame) for velocity — on hardware these come from the IMU and
+    a state estimator
+  - commands carry the stamp of the sensor message they were computed from, so
+    the sim can measure the full loop latency
+  - safety timeouts: no `/cmd_vel` for 0.5 s → stand still; no joint command
+    for 0.1 s → sim holds the default pose
+- **Result (tested headless, ROS 2 Jazzy):** 200M walks at 0.80 m/s through
+  ROS with ~5 ms loop latency. With 40 ms extra delay (~45 ms measured) it
+  falls; the delay-trained policy walks at 0.71 m/s
+- **Bugs hit:**
+  - node-specific YAML parameters override launch arguments, so `policy_path`,
+    `viewer` and `extra_delay_ms` are launch-only
+  - `import mujoco.viewer` inside a method made `mujoco` a local name
+- **Not tested here:** the MuJoCo viewer window (no display in my test setup)
