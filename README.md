@@ -4,10 +4,8 @@
 
 Train a walking policy for the Unitree G1 humanoid in MuJoCo (MJX + Brax PPO),
 then take it through the steps a real deployment needs: export, sim-to-sim
-transfer at a fixed control rate, ROS 2 integration, robustness testing and a
-one-command Docker setup.
-
-> 🚧 Work in progress. Results below are filled in as each stage is done.
+transfer at a fixed control rate, robustness testing, ROS 2 integration, and a
+one-command Docker setup tested in CI.
 
 [![Video: G1 walking policy and the latency fix](https://img.youtube.com/vi/j2aR_vc8qaA/maxresdefault.jpg)](https://youtu.be/j2aR_vc8qaA)
 
@@ -16,14 +14,14 @@ one-command Docker setup.
 *The 200M-step policy walking at a commanded 0.8 m/s, running in plain CPU
 MuJoCo at 50 Hz (sim-to-sim, not the training simulator).*
 
-## Roadmap
+## Pipeline
 
 - [x] **1. Train** – velocity-tracking (joystick) policy in MuJoCo Playground (Colab / Kaggle GPU)
 - [x] **2. Export** – policy → ONNX, checked against the JAX policy
 - [x] **3. Sim-to-sim** – run the ONNX policy in plain CPU MuJoCo at 50 Hz
 - [x] **4. Stress test** – found the policy falls with 40 ms action latency; fixed it with action-delay randomization
 - [x] **5. ROS 2** – policy as a ROS 2 controller node + MuJoCo sim node, driven via `/cmd_vel`
-- [x] **6. Docker** – `docker compose up` launches sim + policy (headless)
+- [x] **6. Docker + CI** – `docker compose up` launches sim + policy; GitHub Actions runs a walk test on every push
 
 ## Quick start: training
 
@@ -162,9 +160,8 @@ ros2 run g1_policy_ros drive_test
 
 Launch options: `viewer:=false` (headless), `extra_delay_ms:=40` (latency test).
 
-**Results through the ROS loop** (`drive_test`, 0.8 m/s command; measured
-headless on a Linux machine; loop latency depends on the machine, and the
-viewer adds some):
+**Results through the ROS loop** (`drive_test`, 0.8 m/s command; first three
+rows headless on a Linux machine, the rest on a laptop):
 
 | Policy | Extra delay | Measured sensor→motor latency | Result |
 |---|---|---|---|
@@ -174,20 +171,15 @@ viewer adds some):
 | laptop (WSL2), viewer off: 200M + delay randomization (seed 0) | 0 ms | mean 4.9 ms, p95 5.0 ms | walks, 0.70 m/s (RMSE 0.10) |
 | laptop (WSL2), **Docker** (`docker compose`), headless: 200M + delay randomization (seed 0) | 0 ms | p95 5 or 10 ms depending on the run (timer phase, see below); one startup stall | walks, 0.70 m/s (RMSE 0.10) |
 | laptop (WSL2), viewer on: 200M + delay randomization (seed 0) | 0 ms | mean ~10 ms, p95 ~30 ms, 3–4 stalls/s | walks, 0.72 m/s (RMSE 0.09) |
-| laptop (WSL2), viewer on: 200M | 0 ms | mean ~14 ms, p95 ~33 ms, stalls | walks, 0.82 m/s (RMSE 0.05) |
 
 Same picture as the direct sim-to-sim tests: the latency fix carries over to a
-real ROS 2 control loop.
+real ROS 2 control loop. Notes on the latency numbers:
 
-The policy runs on its own 50 Hz timer, so its phase against the 200 Hz sim is set
-at startup: a run gets either one sim tick (5 ms) or two (10 ms). Both walk; the
-policy was trained with 0–40 ms.
-
-On a laptop the loop is exactly one 5 ms sim tick, until the MuJoCo viewer is
-drawn in the same process: then timing jitter reaches ~30 ms at p95. Both
-policies walk through it, but `sim_node` skips stalls longer than 20 ms
-instead of simulating them, so this does not show what real-world jitter would
-do. Next step: move visualization into its own node.
+- The policy runs on its own 50 Hz timer, so its phase against the 200 Hz sim
+  is set at startup: a run gets either one sim tick (5 ms) or two (10 ms).
+- The MuJoCo viewer is drawn inside `sim_node`, which adds jitter (~30 ms p95
+  on the laptop). `sim_node` skips stalls over 20 ms instead of simulating them,
+  so measure latency with `viewer:=false`.
 
 **What a real G1 would still need.** The policy node is decoupled from the
 simulator, but it is not hardware-ready:
@@ -202,7 +194,7 @@ simulator, but it is not hardware-ready:
 
 ## Docker: one command, no ROS install
 
-Needs Docker with Compose on Linux (host networking). Two images from
+Needs Docker with Compose on Linux or WSL2 (host networking). Two images from
 [`docker/Dockerfile`](docker/Dockerfile):
 
 - **`g1-walk/policy`**: ROS 2 Jazzy + onnxruntime + the policies. Only what a
