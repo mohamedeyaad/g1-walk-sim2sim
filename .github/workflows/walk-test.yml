@@ -1,0 +1,48 @@
+# Builds the Docker images, starts sim + policy headless and runs the 15 s walk
+# test. Fails if the robot falls or walks slower than MIN_VX.
+name: walk test
+
+on:
+  push:
+    paths-ignore: ["**.md", "media/**", "notebooks/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  walk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        extra_delay_ms: ["0.0", "40.0"]   # 40 ms: the delay-randomized policy must still walk
+    name: walk (extra delay ${{ matrix.extra_delay_ms }} ms)
+    env:
+      POLICY: g1_flat_200m_delay40.onnx
+      EXTRA_DELAY_MS: ${{ matrix.extra_delay_ms }}
+      MIN_VX: "0.6"                       # command is 0.8 m/s; measured ~0.70
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Start sim + policy
+        run: |
+          docker compose up -d
+          timeout 180 bash -c 'until docker compose logs sim | grep -q "G1 sim running"; do sleep 2; done'
+          timeout 60 bash -c 'until docker compose logs policy | grep -q "Loaded"; do sleep 2; done'
+
+      - name: Walk test
+        run: |
+          out=$(timeout 120 docker compose run --rm test | tee /dev/stderr | grep "command vx=")
+          echo "### Walk test, extra delay ${EXTRA_DELAY_MS} ms" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$out\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "$out" | grep -q "fell: None" || { echo "::error::robot fell"; exit 1; }
+          vx=$(echo "$out" | sed -n 's/.*vx mean \([0-9.]*\) m\/s.*/\1/p')
+          awk -v v="$vx" -v m="$MIN_VX" 'BEGIN { exit !(v >= m) }' \
+            || { echo "::error::too slow: vx mean ${vx:-none} m/s < ${MIN_VX}"; exit 1; }
+
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color | tail -n 60; docker compose down

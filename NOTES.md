@@ -181,3 +181,10 @@ decision as well as the results.
 - Container commands checked outside Docker (same ros2 run lines): 0.71 m/s.
   Image build not possible here (no Docker Hub access); built on the laptop (WSL2):
   delay40 walks 0.70 m/s, latency mean 5.9 ms, p95 5.0 ms, max 775 ms (startup only).
+
+## 2026-12-08 – CI walk test
+- GitHub Actions: build images, `docker compose up -d`, wait for sim + policy,
+  `docker compose run --rm test`. Matrix: extra delay 0 and 40 ms (delay40 policy).
+  Fails on a fall or vx mean < 0.6 m/s. Result line goes to the job summary.
+- Pass/fail parsing checked locally on real outputs (pass, fall, slow, no data).
+  First run on GitHub runners not seen yet.

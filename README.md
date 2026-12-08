@@ -1,5 +1,7 @@
 # g1-walk-sim2sim
 
+[![walk test](https://github.com/mohamedeyaad/g1-walk-sim2sim/actions/workflows/walk-test.yml/badge.svg)](https://github.com/mohamedeyaad/g1-walk-sim2sim/actions/workflows/walk-test.yml)
+
 Train a walking policy for the Unitree G1 humanoid in MuJoCo (MJX + Brax PPO),
 then take it through the steps a real deployment needs: export, sim-to-sim
 transfer at a fixed control rate, ROS 2 integration, robustness testing and a
@@ -217,6 +219,10 @@ docker compose down
 Options: `POLICY=g1_flat_200m.onnx` (any file in `policies/`) and
 `EXTRA_DELAY_MS=40.0` (write it as a decimal), e.g.
 `POLICY=g1_flat_200m.onnx EXTRA_DELAY_MS=40.0 docker compose up`.
+
+**CI:** [`walk-test.yml`](.github/workflows/walk-test.yml) builds both images on
+every push and runs this walk test twice, with 0 and +40 ms extra delay. It fails
+if the robot falls or averages under 0.6 m/s (command 0.8 m/s).
 
 Topics are on the host network, so if ROS 2 is installed on the host you can
 drive the robot from there (`ros2 run teleop_twist_keyboard teleop_twist_keyboard`).
