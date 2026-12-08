@@ -7,9 +7,12 @@ then take it through the steps a real deployment needs: export, sim-to-sim
 transfer at a fixed control rate, robustness testing, ROS 2 integration, and a
 one-command Docker setup tested in CI.
 
-[![Video: G1 walking policy and the latency fix](https://img.youtube.com/vi/j2aR_vc8qaA/maxresdefault.jpg)](https://youtu.be/j2aR_vc8qaA)
+<a href="https://youtu.be/H-Zr9YOG1nA"><img src="media/video_overview.jpg" width="640" alt="Video: Unitree G1 walking policy, from RL training to a ROS 2 controller in Docker"></a>
 
-![G1 walking at 0.8 m/s in plain CPU MuJoCo](media/walk.gif)
+*[90-second overview video of the whole pipeline](https://youtu.be/H-Zr9YOG1nA). The latency
+problem in more detail: [first video](https://youtu.be/j2aR_vc8qaA).*
+
+![G1 walking at 0.8 m/s in plain CPU MuJoCo](media/walk.webp)
 
 *The 200M-step policy walking at a commanded 0.8 m/s, running in plain CPU
 MuJoCo at 50 Hz (sim-to-sim, not the training simulator).*
@@ -98,7 +101,9 @@ The last column is 3 seeds of the same fine-tuning run: mean (range).
 
 ### Latency: the sim-to-real fix
 
-![Both policies with 40 ms action delay](media/latency_40ms.gif)
+![Both policies with 40 ms action delay](media/latency_40ms.webp)
+
+*Video: [the latency problem and the fix](https://youtu.be/j2aR_vc8qaA).*
 
 The 200M policy was trained with zero actuation delay and falls with 40 ms.
 Fine-tuning it for 100M steps with a random 0–40 ms action delay per
