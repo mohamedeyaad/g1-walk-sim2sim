@@ -26,7 +26,8 @@ MuJoCo at 50 Hz (sim-to-sim, not the training simulator).*
 ## Quick start: training
 
 Open [`notebooks/01_train_g1_joystick.ipynb`](notebooks/01_train_g1_joystick.ipynb)
-in Google Colab with a GPU runtime and run all cells.
+in Google Colab (GPU runtime) or Kaggle (GPU T4 x2, Internet on; ~30 free GPU
+hours/week, and "Save & Run All" keeps running with the tab closed) and run all cells.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -35,7 +36,7 @@ in Google Colab with a GPU runtime and run all cells.
 | `NUM_ENVS` | 8192 | drop to 4096 on out-of-memory |
 | `SAVE_TO_DRIVE` | off | turn on for long runs so a disconnect doesn't lose them |
 | `ACTION_DELAY_MAX` | 0 | action-delay randomization: 0..N ticks of 20 ms per environment (2 = 0–40 ms) |
-| `RESUME_FROM` | none | a checkpoint folder to continue from; trains `NUM_TIMESTEPS` more |
+| `RESUME_FROM` | none | a checkpoint folder to continue from, or `"latest"` (newest checkpoint in attached Kaggle datasets / your Drive folder); trains `NUM_TIMESTEPS` more |
 
 Each run writes to its own folder:
 
@@ -55,9 +56,11 @@ Copy `g1_policy.onnx` into [`policies/`](policies/) renamed after the run
 
 ## Sim-to-sim: run the policy in plain MuJoCo
 
+Uses the same `.venv` as the [ROS 2 section](#ros-2-the-policy-as-a-controller)
+(the setup there works with or without ROS installed):
+
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install "playground==0.2.0" "jax==0.9.2" "mujoco==3.16.0" "mujoco-mjx==3.16.0" onnxruntime mediapy
+source .venv/bin/activate
 
 # Viewer; drive with keys in the terminal (w/s speed, a/d turn, q/e sideways, space stop, r reset)
 python sim2sim/run_g1_onnx.py --policy policies/g1_flat_200m.onnx
@@ -123,10 +126,11 @@ teleop_twist_keyboard ──/cmd_vel──►  policy_node  ──/g1/joint_comm
   `/g1/actuation_latency`. `extra_delay_ms` adds artificial actuation delay;
   `/g1/reset` (std_srvs/Trigger) puts the robot back on its feet.
 
-**Setup** (ROS 2 Jazzy, once). The nodes need ROS *and* MuJoCo/onnxruntime in
-the same Python, so use a venv that also sees the ROS packages, and build with
-that venv's Python (an apt-installed `colcon` would otherwise build the nodes
-for the system Python):
+**Setup** (once). The nodes need ROS *and* MuJoCo/onnxruntime in the same
+Python, so use a venv that also sees the ROS packages, and build with that
+venv's Python (an apt-installed `colcon` would otherwise build the nodes for
+the system Python). Without ROS 2 Jazzy installed, skip the first `source`
+line and the last line: the venv then serves the sim-to-sim script only.
 
 ```bash
 cd g1-walk-sim2sim
@@ -156,16 +160,27 @@ ros2 run g1_policy_ros drive_test
 
 Launch options: `viewer:=false` (headless), `extra_delay_ms:=40` (latency test).
 
-**Results through the ROS loop** (`drive_test`, 0.8 m/s command):
+**Results through the ROS loop** (`drive_test`, 0.8 m/s command; measured
+headless on a Linux machine; loop latency depends on the machine, and the
+viewer adds some):
 
 | Policy | Extra delay | Measured sensor→motor latency | Result |
 |---|---|---|---|
 | 200M | 0 ms | ~5 ms | walks, 0.80 m/s (RMSE 0.03) |
-| 200M | 40 ms | ~45 ms | **falls** ~3 s after it starts walking |
-| 200M + delay randomization (seed 0) | 40 ms | ~45 ms | **walks**, 0.71 m/s (RMSE 0.10) |
+| 200M | 40 ms | ~45–50 ms | **falls** within a few seconds, even while standing |
+| 200M + delay randomization (seed 0) | 40 ms | ~45–50 ms | **walks**, 0.71 m/s (RMSE 0.10–0.11) |
+| laptop (WSL2), viewer off: 200M + delay randomization (seed 0) | 0 ms | mean 4.9 ms, p95 5.0 ms | walks, 0.70 m/s (RMSE 0.10) |
+| laptop (WSL2), viewer on: 200M + delay randomization (seed 0) | 0 ms | mean ~10 ms, p95 ~30 ms, 3–4 stalls/s | walks, 0.72 m/s (RMSE 0.09) |
+| laptop (WSL2), viewer on: 200M | 0 ms | mean ~14 ms, p95 ~33 ms, stalls | walks, 0.82 m/s (RMSE 0.05) |
 
 Same picture as the direct sim-to-sim tests: the latency fix carries over to a
 real ROS 2 control loop.
+
+On a laptop the loop is exactly one 5 ms sim tick, until the MuJoCo viewer is
+drawn in the same process: then timing jitter reaches ~30 ms at p95. Both
+policies walk through it, but `sim_node` skips stalls longer than 20 ms
+instead of simulating them, so this does not show what real-world jitter would
+do. Next step: move visualization into its own node.
 
 **What a real G1 would still need.** The policy node is decoupled from the
 simulator, but it is not hardware-ready:

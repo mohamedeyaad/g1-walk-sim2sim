@@ -150,3 +150,21 @@ decision as well as the results.
     `viewer` and `extra_delay_ms` are launch-only
   - `import mujoco.viewer` inside a method made `mujoco` a local name
 - **Not tested here:** the MuJoCo viewer window (no display in my test setup)
+
+### 2026-12-08 · ROS 2 on my laptop (WSL2, viewer on)
+
+- First run: robot fell at t=1.5 s. Cause: sim clock started before the viewer
+  window opened, then the sim fast-forwarded the missed time with no new
+  commands (a huge effective delay). Fixed: start the clock after the viewer,
+  skip stalls >20 ms instead of fast-forwarding, redraw the viewer at 60 Hz
+- After the fix (delay-trained policy, `drive_test`): no fall, 0.72 m/s
+  (RMSE 0.09); loop latency mean ~10 ms (was ~17 ms), p95 ~30 ms, 3–4 timing
+  stalls >20 ms per second
+- Setup lesson: apt `colcon` builds nodes for the system Python; use a venv
+  with `--system-site-packages` and `python -m colcon build`
+- Viewer off on the same laptop: mean 4.9 ms, p95 5.0 ms, max 5.2 ms, so the
+  viewer (drawn in the sim process) causes all the jitter, not WSL
+- 200M (no delay training) with viewer on: also walks, 0.82 m/s (RMSE 0.05).
+  Caveat: sim_node skips stalls >20 ms without simulating them, so the robot
+  doesn't feel the worst hiccups; a real robot would
+- Next: visualization in a separate node subscribing to the state topics
