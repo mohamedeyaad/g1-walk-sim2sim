@@ -1,0 +1,35 @@
+# docker compose up --build            sim + policy, headless
+# docker compose run --rm test         15 s walk test, prints speed and latency
+# POLICY=g1_flat_200m.onnx EXTRA_DELAY_MS=40.0 docker compose up
+x-ros: &ros
+  network_mode: host   # topics are visible to ROS on the host (teleop, rviz)
+  ipc: host            # lets DDS shared-memory transport work across containers
+  environment:
+    ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+
+x-params: &params /ws/install/g1_policy_ros/share/g1_policy_ros/config/g1_policy.yaml
+
+services:
+  sim:
+    <<: *ros
+    build: {context: ., dockerfile: docker/Dockerfile, target: sim}
+    image: g1-walk/sim
+    command: >
+      ros2 run g1_policy_ros sim_node --ros-args
+      --params-file /ws/install/g1_policy_ros/share/g1_policy_ros/config/g1_policy.yaml
+      -p viewer:=false -p extra_delay_ms:=${EXTRA_DELAY_MS:-0.0}
+
+  policy:
+    <<: *ros
+    build: {context: ., dockerfile: docker/Dockerfile, target: policy}
+    image: g1-walk/policy
+    command: >
+      ros2 run g1_policy_ros policy_node --ros-args
+      --params-file /ws/install/g1_policy_ros/share/g1_policy_ros/config/g1_policy.yaml
+      -p policy_path:=/policies/${POLICY:-g1_flat_200m_delay40.onnx}
+
+  test:
+    <<: *ros
+    image: g1-walk/policy
+    profiles: [test]
+    command: ros2 run g1_policy_ros drive_test

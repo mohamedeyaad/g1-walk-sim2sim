@@ -21,7 +21,7 @@ MuJoCo at 50 Hz (sim-to-sim, not the training simulator).*
 - [x] **3. Sim-to-sim** – run the ONNX policy in plain CPU MuJoCo at 50 Hz
 - [x] **4. Stress test** – found the policy falls with 40 ms action latency; fixed it with action-delay randomization
 - [x] **5. ROS 2** – policy as a ROS 2 controller node + MuJoCo sim node, driven via `/cmd_vel`
-- [ ] **6. Docker** – `docker compose up` launches sim + policy
+- [x] **6. Docker** – `docker compose up` launches sim + policy (headless)
 
 ## Quick start: training
 
@@ -170,11 +170,16 @@ viewer adds some):
 | 200M | 40 ms | ~45–50 ms | **falls** within a few seconds, even while standing |
 | 200M + delay randomization (seed 0) | 40 ms | ~45–50 ms | **walks**, 0.71 m/s (RMSE 0.10–0.11) |
 | laptop (WSL2), viewer off: 200M + delay randomization (seed 0) | 0 ms | mean 4.9 ms, p95 5.0 ms | walks, 0.70 m/s (RMSE 0.10) |
+| laptop (WSL2), **Docker** (`docker compose`), headless: 200M + delay randomization (seed 0) | 0 ms | p95 5 or 10 ms depending on the run (timer phase, see below); one startup stall | walks, 0.70 m/s (RMSE 0.10) |
 | laptop (WSL2), viewer on: 200M + delay randomization (seed 0) | 0 ms | mean ~10 ms, p95 ~30 ms, 3–4 stalls/s | walks, 0.72 m/s (RMSE 0.09) |
 | laptop (WSL2), viewer on: 200M | 0 ms | mean ~14 ms, p95 ~33 ms, stalls | walks, 0.82 m/s (RMSE 0.05) |
 
 Same picture as the direct sim-to-sim tests: the latency fix carries over to a
 real ROS 2 control loop.
+
+The policy runs on its own 50 Hz timer, so its phase against the 200 Hz sim is set
+at startup: a run gets either one sim tick (5 ms) or two (10 ms). Both walk; the
+policy was trained with 0–40 ms.
 
 On a laptop the loop is exactly one 5 ms sim tick, until the MuJoCo viewer is
 drawn in the same process: then timing jitter reaches ~30 ms at p95. Both
@@ -192,6 +197,29 @@ simulator, but it is not hardware-ready:
   the sim measures perfectly but a real robot has to estimate (IMU + leg
   kinematics). Alternative: retrain without that observation
 - safety: e-stop, soft start into the standing pose, damping mode on faults
+
+## Docker: one command, no ROS install
+
+Needs Docker with Compose on Linux (host networking). Two images from
+[`docker/Dockerfile`](docker/Dockerfile):
+
+- **`g1-walk/policy`**: ROS 2 Jazzy + onnxruntime + the policies. Only what a
+  robot computer would need.
+- **`g1-walk/sim`**: adds MuJoCo + Playground and the G1 model (downloaded at
+  build time, so it starts offline).
+
+```bash
+docker compose up --build          # sim + policy, headless (first build takes a while)
+docker compose run --rm test       # second terminal: 15 s walk test, speed + latency
+docker compose down
+```
+
+Options: `POLICY=g1_flat_200m.onnx` (any file in `policies/`) and
+`EXTRA_DELAY_MS=40.0` (write it as a decimal), e.g.
+`POLICY=g1_flat_200m.onnx EXTRA_DELAY_MS=40.0 docker compose up`.
+
+Topics are on the host network, so if ROS 2 is installed on the host you can
+drive the robot from there (`ros2 run teleop_twist_keyboard teleop_twist_keyboard`).
 
 ## Policy interface
 

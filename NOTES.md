@@ -168,3 +168,16 @@ decision as well as the results.
   Caveat: sim_node skips stalls >20 ms without simulating them, so the robot
   doesn't feel the worst hiccups; a real robot would
 - Next: visualization in a separate node subscribing to the state topics
+
+## 2026-12-08 – Docker
+- One Dockerfile, two targets: `policy` (ROS 2 + onnxruntime, what a robot computer
+  needs) and `sim` (adds MuJoCo + Playground; menagerie downloaded at build time).
+  Same venv-with-system-site-packages setup as the README, so colcon builds the
+  nodes for the venv Python.
+- compose: `network_mode: host` + `ipc: host` (Fast DDS shared memory between
+  containers). viewer off. `test` service (profile) runs drive_test.
+- Tried a separate viewer node earlier today, reverted: kept the viewer in sim_node,
+  measure latency with `viewer:=false`.
+- Container commands checked outside Docker (same ros2 run lines): 0.71 m/s.
+  Image build not possible here (no Docker Hub access); built on the laptop (WSL2):
+  delay40 walks 0.70 m/s, latency mean 5.9 ms, p95 5.0 ms, max 775 ms (startup only).
